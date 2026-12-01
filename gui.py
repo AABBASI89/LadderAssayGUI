@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import (
     QImage,
     QPixmap
@@ -35,6 +35,7 @@ from config import (
     FPS_MIN,
     FPS_MAX,
     max_exposure_us,
+    POSTTRIGGER_SECONDS,
     sessions_root,
     save_settings,
     STATUS_IDLE,
@@ -72,6 +73,12 @@ class MainWindow(QWidget):
         # -----------------------------------
         self.status = STATUS_IDLE
         self.recording_active = False
+        self.post_trigger_timer = QTimer(self)
+        self.post_trigger_timer.setSingleShot(True)
+        self.post_trigger_timer.timeout.connect(
+            self.finish_post_trigger
+        )
+        self.post_trigger_args = None
         self.current_trial = 0 # may have to remove this line
         self.beam1_count = 0
         self.beam2_count = 0
@@ -959,6 +966,10 @@ class MainWindow(QWidget):
 
         self.arduino.disarm()
 
+        self.post_trigger_timer.stop()
+
+        self.post_trigger_args = None
+
         self.camera_manager.stop_recording()
 
         self.recorder.abort()
@@ -1045,12 +1056,14 @@ class MainWindow(QWidget):
 
         self.set_beam_count(beam)
 
-        self.camera_manager.stop_recording()
-
         trial = self.recorder.current_trial()
 
-        self.recorder.stop_trial(
-            stop_voltage=voltage
+        # Cameras keep recording for the post-trigger period; the
+        # trial is closed in finish_post_trigger
+        self.post_trigger_args = voltage
+
+        self.post_trigger_timer.start(
+            int(POSTTRIGGER_SECONDS * 1000)
         )
 
         self.recording_active = False
@@ -1072,6 +1085,25 @@ class MainWindow(QWidget):
         )
 
         self.update_crossing_labels()
+
+    def finish_post_trigger(self):
+        """Ends the trial once the post-trigger period has elapsed (or
+        immediately on manual stop / close)."""
+
+        self.post_trigger_timer.stop()
+
+        if self.post_trigger_args is None:
+            return
+
+        voltage = self.post_trigger_args
+
+        self.post_trigger_args = None
+
+        self.camera_manager.stop_recording()
+
+        self.recorder.stop_trial(
+            stop_voltage=voltage
+        )
 
         if self.tracker.complete:
 
@@ -1442,6 +1474,10 @@ class MainWindow(QWidget):
         try:
 
             self.arduino.disarm()
+
+            self.post_trigger_timer.stop()
+
+            self.post_trigger_args = None
 
             self.camera_manager.stop_recording()
 
