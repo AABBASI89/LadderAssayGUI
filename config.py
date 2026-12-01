@@ -51,6 +51,9 @@ PRETRIGGER_FRAMES = int(
     CAMERA_FPS * PRETRIGGER_SECONDS
 )
 
+# Cameras keep recording this long after the stop signal (beam broken)
+POSTTRIGGER_SECONDS = 1
+
 # ==========================================================
 # Recording Settings
 # ==========================================================
