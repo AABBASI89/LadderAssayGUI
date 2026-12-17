@@ -20,7 +20,10 @@ NUM_CAMERAS = 2
 # Default frame rate / exposure for a first run; both can be changed in
 # the GUI and are then saved. Exposure must be shorter than one frame
 # period, so it is clamped to 90% of it (6000 us at 150 fps).
-CAMERA_EXPOSURE_US = 7500
+# These defaults are rewritten with the values in use whenever they are
+# changed in the GUI.
+DEFAULT_CAMERA1_EXPOSURE_US = 7500
+DEFAULT_CAMERA2_EXPOSURE_US = 7500
 
 # Per-camera exposure limits shown in the GUI (microseconds)
 EXPOSURE_MIN_US = 50
@@ -202,6 +205,49 @@ def safe_mouse_id(mouse_id):
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(mouse_id).strip())
 
 
+# Constants that are rewritten in this file when changed in the GUI
+_PERSISTED_CONSTANTS = (
+    "CAMERA_FPS",
+    "START_THRESHOLD",
+    "STOP_THRESHOLD",
+    "DEFAULT_CAMERA1_EXPOSURE_US",
+    "DEFAULT_CAMERA2_EXPOSURE_US"
+)
+
+
+def update_config_values(**values):
+    """Rewrites the given constants (see _PERSISTED_CONSTANTS) in this
+    file so the values in use become the defaults. Trailing comments and
+    line endings are kept."""
+
+    path = Path(__file__)
+
+    try:
+
+        with open(path, "r", newline="") as f:
+            text = f.read()
+
+        for name, value in values.items():
+
+            if name not in _PERSISTED_CONSTANTS:
+                continue
+
+            text = re.sub(
+                rf"^({name}\s*=\s*)[^#\r\n]*?([ \t]*(?:#[^\r\n]*)?)(?=\r?$)",
+                lambda m: f"{m.group(1)}{value!r}{m.group(2)}",
+                text,
+                count=1,
+                flags=re.MULTILINE
+            )
+
+        with open(path, "w", newline="") as f:
+            f.write(text)
+
+    except OSError as e:
+
+        print(f"Could not update config.py: {e}")
+
+
 def sessions_root(base_folder, mouse_id=""):
     """The mouse's folder inside the chosen folder (created if
     missing). Without a mouse ID it is a 'sessions' folder."""
@@ -232,19 +278,34 @@ PRETRIGGER_FRAMES = int(
 )
 
 
-def _saved_exposure(key):
+def _saved_threshold(key, default):
 
     try:
-        value = int(_settings.get(key, CAMERA_EXPOSURE_US))
+        value = float(_settings.get(key, default))
     except (TypeError, ValueError):
-        value = CAMERA_EXPOSURE_US
+        value = default
+
+    return max(THRESHOLD_MIN, min(THRESHOLD_MAX, value))
+
+
+# Beam thresholds last set in the GUI override the defaults above
+START_THRESHOLD = _saved_threshold("start_threshold", START_THRESHOLD)
+STOP_THRESHOLD = _saved_threshold("stop_threshold", STOP_THRESHOLD)
+
+
+def _saved_exposure(key, default):
+
+    try:
+        value = int(_settings.get(key, default))
+    except (TypeError, ValueError):
+        value = default
 
     return max(EXPOSURE_MIN_US, min(EXPOSURE_MAX_US, value))
 
 
 # Startup exposures (us), last values set in the GUI
-CAMERA1_EXPOSURE_US = _saved_exposure("cam1_exposure_us")
-CAMERA2_EXPOSURE_US = _saved_exposure("cam2_exposure_us")
+CAMERA1_EXPOSURE_US = _saved_exposure("cam1_exposure_us", DEFAULT_CAMERA1_EXPOSURE_US)
+CAMERA2_EXPOSURE_US = _saved_exposure("cam2_exposure_us", DEFAULT_CAMERA2_EXPOSURE_US)
 
 # Folder chosen with the Browse button; the sessions folder lives in it
 SESSION_BASE_FOLDER = Path(

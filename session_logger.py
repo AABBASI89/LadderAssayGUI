@@ -293,6 +293,31 @@ class SessionLogger:
                 indent=4
             )
 
+    def update_session_json(self, **values):
+        """Merges the values in use (thresholds, exposure, frame rate...)
+        into the current session's session.json."""
+
+        session_json = (
+            self.session_folder /
+            "session.json"
+        )
+
+        with self._lock:
+
+            try:
+
+                with open(session_json, "r") as f:
+                    metadata = json.load(f)
+
+            except (OSError, ValueError):
+
+                metadata = {}
+
+            metadata.update(values)
+
+            with open(session_json, "w") as f:
+                json.dump(metadata, f, indent=4)
+
     # ==================================================
     # Trial Handling
     # ==================================================

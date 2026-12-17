@@ -100,8 +100,12 @@ Most options are in `config.py`:
 | `START_THRESHOLD` / `STOP_THRESHOLD` | Startup beam-break voltages (editable in the GUI) |
 | `ARDUINO_PORT`, `*_PIN` | Serial port and pin assignments |
 
-Values changed in the GUI (thresholds excepted) are saved to `settings.json`
-and reloaded at the next launch.
+Values changed in the GUI (frame rate, exposures, beam thresholds, mouse ID
+and save folder) are saved to `settings.json` and reloaded at the next
+launch. The same values are also written to the session's `session.json`,
+and `config.py` is rewritten so its defaults (`CAMERA_FPS`,
+`START_THRESHOLD`, `STOP_THRESHOLD`, `DEFAULT_CAMERA1_EXPOSURE_US`,
+`DEFAULT_CAMERA2_EXPOSURE_US`) match the values last used.
 
 ## Source files
 

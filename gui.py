@@ -41,6 +41,7 @@ from config import (
     safe_mouse_id,
     sessions_root,
     save_settings,
+    update_config_values,
     STATUS_IDLE,
     STATUS_PREVIEW,
     STATUS_ARMED,
@@ -185,6 +186,45 @@ class MainWindow(QWidget):
         # -----------------------------------
         self.camera_manager.start()
         self.arduino.start()
+
+        self.persist_settings()
+
+    # ==================================================
+    # Settings in use
+    # ==================================================
+
+    def persist_settings(self):
+        """Records the values in use in session.json, the settings file
+        (read at the next launch) and the defaults in config.py."""
+
+        values = {
+            "mouse_id": self.mouse_id,
+            "session_base_folder": str(self.session_base_folder),
+            "camera_fps": self.fps_spin.value(),
+            "cam1_exposure_us": self.exposure1_spin.value(),
+            "cam2_exposure_us": self.exposure2_spin.value(),
+            "start_threshold": self.threshold1_spin.value(),
+            "stop_threshold": self.threshold2_spin.value(),
+            "crossing_timeout_seconds": CROSSING_TIMEOUT_SECONDS,
+            "posttrigger_seconds": POSTTRIGGER_SECONDS
+        }
+
+        save_settings(**{
+            k: v for k, v in values.items()
+            if k not in (
+                "crossing_timeout_seconds", "posttrigger_seconds"
+            )
+        })
+
+        update_config_values(
+            CAMERA_FPS=values["camera_fps"],
+            START_THRESHOLD=values["start_threshold"],
+            STOP_THRESHOLD=values["stop_threshold"],
+            DEFAULT_CAMERA1_EXPOSURE_US=values["cam1_exposure_us"],
+            DEFAULT_CAMERA2_EXPOSURE_US=values["cam2_exposure_us"]
+        )
+
+        self.logger.update_session_json(**values)
 
     # ==================================================
     # UI
@@ -635,7 +675,7 @@ class MainWindow(QWidget):
 
         self.camera_manager.set_exposure(index, value)
 
-        save_settings(**{f"cam{index + 1}_exposure_us": value})
+        self.persist_settings()
 
         self.logger.log_event(
             "ExposureChanged",
@@ -675,7 +715,7 @@ class MainWindow(QWidget):
 
         self.camera_manager.set_fps(value)
 
-        save_settings(camera_fps=value)
+        self.persist_settings()
 
         self.logger.log_event(
             "FpsChanged",
@@ -780,10 +820,7 @@ class MainWindow(QWidget):
 
         self.folder_edit.setText(str(folder))
 
-        save_settings(
-            session_base_folder=str(folder),
-            mouse_id=mouse_id
-        )
+        self.persist_settings()
 
         # New session: restart the per-session counters
         self.tracker = CrossingTracker()
@@ -1446,6 +1483,8 @@ class MainWindow(QWidget):
         )
 
         state.threshold = value
+
+        self.persist_settings()
 
         if self.sensor_window is not None:
 
