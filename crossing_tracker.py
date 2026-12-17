@@ -49,6 +49,12 @@ class CrossingTracker:
 
         self.start_beam = beam
 
+    def abort(self):
+        """Abandons the current trial (timed out). It is not a crossing
+        and the next start beam is unchanged."""
+
+        self.start_beam = None
+
     def stop(self, beam):
         """
         Ends the current trial with a break of `beam`.

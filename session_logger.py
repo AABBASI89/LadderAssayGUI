@@ -8,6 +8,7 @@ from datetime import datetime
 
 from config import (
     SESSION_ROOT,
+    MOUSE_ID,
     CAMERA_FPS,
     CAMERA_WIDTH,
     CAMERA_HEIGHT,
@@ -41,17 +42,19 @@ class SessionLogger:
         session.json
 
         Trial_001/
-            cam1.avi
-            cam2.avi
+            cam1_<mouse>_<YYYYMMDD_HHMMSS>.avi
+            cam2_<mouse>_<YYYYMMDD_HHMMSS>.avi
             trial_info.csv
 
         Trial_002/
             ...
     """
 
-    def __init__(self, session_root=SESSION_ROOT):
+    def __init__(self, session_root=SESSION_ROOT, mouse_id=MOUSE_ID):
 
         self.session_root = Path(session_root)
+
+        self.mouse_id = mouse_id
 
         self.session_folder = None
 
@@ -234,6 +237,9 @@ class SessionLogger:
             "created":
                 datetime.now().isoformat(),
 
+            "mouse_id":
+                self.mouse_id,
+
             "camera_fps":
                 CAMERA_FPS,
 
@@ -381,13 +387,15 @@ class SessionLogger:
             if self._sensor_rows % 100 == 0:
                 self._sensor_handle.flush()
 
-    def change_root(self, session_root):
+    def change_root(self, session_root, mouse_id=""):
         """Closes the current session and starts a new one in
-        session_root (created if missing)."""
+        session_root (created if missing) for the given mouse."""
 
         with self._lock:
 
             self.session_root = Path(session_root)
+
+            self.mouse_id = mouse_id
 
             self.session_root.mkdir(
                 parents=True,

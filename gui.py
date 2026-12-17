@@ -36,6 +36,9 @@ from config import (
     FPS_MAX,
     max_exposure_us,
     POSTTRIGGER_SECONDS,
+    CROSSING_TIMEOUT_SECONDS,
+    MOUSE_ID,
+    safe_mouse_id,
     sessions_root,
     save_settings,
     STATUS_IDLE,
@@ -79,6 +82,11 @@ class MainWindow(QWidget):
             self.finish_post_trigger
         )
         self.post_trigger_args = None
+        self.crossing_timer = QTimer(self)
+        self.crossing_timer.setSingleShot(True)
+        self.crossing_timer.timeout.connect(
+            self.crossing_timed_out
+        )
         self.current_trial = 0 # may have to remove this line
         self.beam1_count = 0
         self.beam2_count = 0
@@ -92,7 +100,8 @@ class MainWindow(QWidget):
         # Logging
         # -----------------------------------
         self.session_base_folder = SESSION_BASE_FOLDER
-        self.logger = SessionLogger(SESSION_ROOT)
+        self.mouse_id = MOUSE_ID
+        self.logger = SessionLogger(SESSION_ROOT, MOUSE_ID)
 
         # -----------------------------------
         # Recorder
@@ -478,14 +487,25 @@ class MainWindow(QWidget):
         # Save location
         # ----------------------------
         folder_group = QGroupBox(
-            "Save location (a 'sessions' folder is created inside it)"
+            "Save location (a folder named after the mouse ID is "
+            "created inside it)"
         )
         folder_layout = QHBoxLayout()
+
+        self.mouse_edit = QLineEdit(self.mouse_id)
+        self.mouse_edit.setPlaceholderText("e.g. M123")
+        self.mouse_edit.setMaximumWidth(150)
+        self.mouse_edit.editingFinished.connect(
+            self.mouse_id_edited
+        )
 
         self.folder_edit = QLineEdit(
             str(self.session_base_folder)
         )
         self.folder_edit.setReadOnly(True)
+
+        folder_layout.addWidget(QLabel("Mouse ID"))
+        folder_layout.addWidget(self.mouse_edit)
 
         self.browse_button = QPushButton("Browse...")
         self.browse_button.clicked.connect(
@@ -683,20 +703,66 @@ class MainWindow(QWidget):
 
             return
 
+        mouse_id = safe_mouse_id(self.mouse_edit.text())
+
+        if not mouse_id:
+
+            QMessageBox.warning(
+                self,
+                "Save location",
+                "Enter the mouse ID first."
+            )
+
+            return
+
         folder = QFileDialog.getExistingDirectory(
             self,
-            "Select folder for the sessions folder",
+            "Select folder (a folder for the mouse ID is created "
+            "inside it)",
             str(self.session_base_folder)
         )
 
         if not folder:
             return
 
+        self.apply_save_location(folder, mouse_id)
+
+    def mouse_id_edited(self):
+        """A changed mouse ID starts a new session in that mouse's
+        folder (inside the current save location)."""
+
+        mouse_id = safe_mouse_id(self.mouse_edit.text())
+
+        self.mouse_edit.setText(mouse_id)
+
+        if mouse_id == self.mouse_id:
+            return
+
+        if (
+            self.recording_active
+            or self.status == STATUS_ARMED
+            or self.post_trigger_args is not None
+        ):
+
+            self.mouse_edit.setText(self.mouse_id)
+
+            self.show_info(
+                "Stop recording before changing the mouse ID."
+            )
+
+            return
+
+        # Without an ID the session just goes back to 'sessions'
+        self.apply_save_location(self.session_base_folder, mouse_id)
+
+    def apply_save_location(self, folder, mouse_id):
+        """Starts a new session in <folder>/<mouse_id>."""
+
         try:
 
-            root = sessions_root(folder)
+            root = sessions_root(folder, mouse_id)
 
-            self.logger.change_root(root)
+            self.logger.change_root(root, mouse_id)
 
         except OSError as e:
 
@@ -704,13 +770,20 @@ class MainWindow(QWidget):
                 f"Could not use folder {folder}: {e}"
             )
 
+            self.mouse_edit.setText(self.mouse_id)
+
             return
 
         self.session_base_folder = folder
 
-        self.folder_edit.setText(folder)
+        self.mouse_id = mouse_id
 
-        save_settings(session_base_folder=folder)
+        self.folder_edit.setText(str(folder))
+
+        save_settings(
+            session_base_folder=str(folder),
+            mouse_id=mouse_id
+        )
 
         # New session: restart the per-session counters
         self.tracker = CrossingTracker()
@@ -933,6 +1006,19 @@ class MainWindow(QWidget):
 
             return
 
+        # Commit a mouse ID that is still being typed
+        self.mouse_edit.clearFocus()
+
+        if not self.mouse_id:
+
+            QMessageBox.warning(
+                self,
+                "Cannot Arm",
+                "Enter the mouse ID and choose the save folder first."
+            )
+
+            return
+
         if self.tracker.complete:
 
             QMessageBox.information(
@@ -967,6 +1053,8 @@ class MainWindow(QWidget):
         self.arduino.disarm()
 
         self.post_trigger_timer.stop()
+
+        self.crossing_timer.stop()
 
         self.post_trigger_args = None
 
@@ -1037,6 +1125,11 @@ class MainWindow(QWidget):
 
         self.recording_active = True
 
+        # Abandon the trial if the other beam is never reached
+        self.crossing_timer.start(
+            int(CROSSING_TIMEOUT_SECONDS * 1000)
+        )
+
         self.logger.log_event(
             event="RecordingStarted",
             details=f"Started by Beam{beam}"
@@ -1052,7 +1145,36 @@ class MainWindow(QWidget):
             STATUS_RECORDING
         )
 
+    def crossing_timed_out(self):
+        """The mouse broke the first beam but never reached the other
+        one: stop the cameras and end the trial. It is not a crossing."""
+
+        if not self.recording_active:
+            return
+
+        self.recording_active = False
+
+        self.tracker.abort()
+
+        self.logger.log_event(
+            "RecordingTimeout",
+            details=(
+                f"No second beam break within "
+                f"{CROSSING_TIMEOUT_SECONDS} s"
+            )
+        )
+
+        self.camera_manager.stop_recording()
+
+        self.recorder.stop_trial()
+
+        self.update_status(
+            STATUS_ARMED
+        )
+
     def stop_trial_on_beam(self, beam, voltage):
+
+        self.crossing_timer.stop()
 
         self.set_beam_count(beam)
 
@@ -1476,6 +1598,8 @@ class MainWindow(QWidget):
             self.arduino.disarm()
 
             self.post_trigger_timer.stop()
+
+            self.crossing_timer.stop()
 
             self.post_trigger_args = None
 

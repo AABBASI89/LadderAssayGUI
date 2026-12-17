@@ -10,7 +10,8 @@ from config import (
     CAMERA_FPS,
     CAMERA_WIDTH,
     CAMERA_HEIGHT,
-    VIDEO_CODEC
+    VIDEO_CODEC,
+    VIDEO_EXTENSION
 )
 
 
@@ -29,6 +30,7 @@ class _Trial:
         self.start_voltage = start_voltage
         self.stop_voltage = None
 
+        self.files = [None, None]
         self.writers = [None, None]
         self.queues = [queue.Queue(), queue.Queue()]
         self.threads = []
@@ -105,6 +107,18 @@ class Recorder:
 
             trial.active = tuple(active_cameras)
 
+            # Mouse ID and start time in the name keep files from
+            # different sessions of the same mouse apart
+            stamp = trial.start_time.strftime("%Y%m%d_%H%M%S")
+
+            prefix = f"{self.logger.mouse_id}_" if self.logger.mouse_id else ""
+
+            for i in range(2):
+
+                trial.files[i] = trial_folder / (
+                    f"cam{i + 1}_{prefix}{stamp}{VIDEO_EXTENSION}"
+                )
+
             for i in range(2):
 
                 # A camera that is not connected gets no video file
@@ -123,7 +137,7 @@ class Recorder:
 
                 # Mono frames need isColor=False or cv2 drops them
                 trial.writers[i] = cv2.VideoWriter(
-                    str(trial_folder / f"cam{i + 1}.avi"),
+                    str(trial.files[i]),
                     fourcc,
                     fps,
                     (w, h),
@@ -140,7 +154,7 @@ class Recorder:
                             writer.release()
 
                     raise RuntimeError(
-                        f"Failed to create cam{i + 1}.avi"
+                        f"Failed to create {trial.files[i].name}"
                     )
 
             # Pre-trigger frames go in first, live frames follow
@@ -294,16 +308,16 @@ class Recorder:
         for thread in trial.threads:
             thread.join()
 
-        for i in (1, 2):
+        for i in range(2):
 
-            if not trial.active[i - 1]:
+            if not trial.active[i]:
                 continue
 
-            if not (trial.folder / f"cam{i}.avi").exists():
+            if not trial.files[i].exists():
 
                 self.logger.log_event(
                     "ERROR",
-                    details=f"cam{i}.avi missing"
+                    details=f"{trial.files[i].name} missing"
                 )
 
         for error in trial.errors:

@@ -1,6 +1,7 @@
 # config.py
 
 import json
+import re
 from pathlib import Path
 
 # ==========================================================
@@ -53,6 +54,10 @@ PRETRIGGER_FRAMES = int(
 
 # Cameras keep recording this long after the stop signal (beam broken)
 POSTTRIGGER_SECONDS = 1
+
+# If the mouse breaks the first beam and the other beam is not broken
+# within this many seconds, the trial is abandoned and recording stops
+CROSSING_TIMEOUT_SECONDS = 20
 
 # ==========================================================
 # Recording Settings
@@ -191,11 +196,17 @@ def save_settings(**changes):
         print(f"Could not save settings: {e}")
 
 
-def sessions_root(base_folder):
-    """The 'sessions' folder inside the chosen folder (created if
-    missing)."""
+def safe_mouse_id(mouse_id):
+    """Mouse ID made safe for folder and file names."""
 
-    root = Path(base_folder) / "sessions"
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", str(mouse_id).strip())
+
+
+def sessions_root(base_folder, mouse_id=""):
+    """The mouse's folder inside the chosen folder (created if
+    missing). Without a mouse ID it is a 'sessions' folder."""
+
+    root = Path(base_folder) / (safe_mouse_id(mouse_id) or "sessions")
 
     root.mkdir(parents=True, exist_ok=True)
 
@@ -240,16 +251,19 @@ SESSION_BASE_FOLDER = Path(
     _settings.get("session_base_folder", ROOT_FOLDER)
 )
 
+# Mouse ID last entered in the GUI
+MOUSE_ID = safe_mouse_id(_settings.get("mouse_id", ""))
+
 try:
 
-    SESSION_ROOT = sessions_root(SESSION_BASE_FOLDER)
+    SESSION_ROOT = sessions_root(SESSION_BASE_FOLDER, MOUSE_ID)
 
 except OSError:
 
     # Saved folder no longer available (e.g. unplugged drive)
     SESSION_BASE_FOLDER = ROOT_FOLDER
 
-    SESSION_ROOT = sessions_root(ROOT_FOLDER)
+    SESSION_ROOT = sessions_root(ROOT_FOLDER, MOUSE_ID)
 
 # ==========================================================
 # GUI
